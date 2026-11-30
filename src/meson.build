@@ -3,6 +3,7 @@ subdir('crypto')
 
 datachannel_ice_files = files(
   'crypto/hmac.cpp',
+  'crypto/sha.cpp',
   'ice/addr.cpp',
   'ice/sdp.cpp',
   'ice/stun.cpp',

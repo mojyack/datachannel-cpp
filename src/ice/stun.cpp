@@ -1,8 +1,10 @@
 #include <cstring>
+#include <format>
 
 #include <netinet/in.h>
 
 #include "../crypto/hmac.hpp"
+#include "../crypto/sha.hpp"
 #include "../macros/logger.hpp"
 #include "log.hpp"
 #include "stun.hpp"
@@ -100,6 +102,10 @@ auto parse_address(const BytesSpan value, const std::byte* const xor_key) -> std
     return ret;
 }
 
+auto to_string(const BytesSpan value) -> std::string {
+    return std::string(std::bit_cast<const char*>(value.data()), value.size());
+}
+
 auto is_known_attribute(const uint16_t type) -> bool {
     switch(type) {
     case attr::mapped_address:
@@ -110,6 +116,14 @@ auto is_known_attribute(const uint16_t type) -> bool {
     case attr::xor_mapped_address:
     case attr::priority:
     case attr::use_candidate:
+    case attr::channel_number:
+    case attr::lifetime:
+    case attr::xor_peer_address:
+    case attr::data:
+    case attr::realm:
+    case attr::nonce:
+    case attr::xor_relayed_address:
+    case attr::requested_transport:
         return true;
     default:
         return false;
@@ -137,6 +151,28 @@ struct Writer {
         auto value = std::array<std::byte, 8>();
         write32(value.data(), v >> 32);
         write32(value.data() + 4, v);
+        append_attr(type, value);
+    }
+
+    auto append_str(const uint16_t type, const std::string_view str) -> void {
+        append_attr(type, {std::bit_cast<const std::byte*>(str.data()), str.size()});
+    }
+
+    auto append_xor_address(const uint16_t type, const Address& addr) -> void {
+        const auto v4    = addr.family() == AF_INET;
+        const auto len   = v4 ? 4uz : 16uz;
+        auto       value = BytesVec(4 + len);
+        value[1]         = std::byte(v4 ? 0x01 : 0x02);
+        write16(value.data() + 2, addr.port());
+        if(v4) {
+            std::memcpy(value.data() + 4, &std::bit_cast<const sockaddr_in*>(&addr.storage)->sin_addr, 4);
+        } else {
+            std::memcpy(value.data() + 4, &std::bit_cast<const sockaddr_in6*>(&addr.storage)->sin6_addr, 16);
+        }
+        const auto xor_key = buf.data() + 4; // cookie + txid
+        for(auto i = 0uz; i < 2 + len; i += 1) {
+            value[2 + i] ^= xor_key[i < 2 ? i : i - 2];
+        }
         append_attr(type, value);
     }
 
@@ -195,7 +231,36 @@ auto parse(const BytesSpan data) -> std::optional<Message> {
             }
             break;
         case attr::username:
-            ret.username = std::string(std::bit_cast<const char*>(value.data()), value.size());
+            ret.username = to_string(value);
+            break;
+        case attr::realm:
+            ret.realm = to_string(value);
+            break;
+        case attr::nonce:
+            ret.nonce = to_string(value);
+            break;
+        case attr::lifetime:
+            ensure(len == 4, "invalid lifetime length");
+            ret.lifetime = read32(value.data());
+            break;
+        case attr::xor_relayed_address: {
+            unwrap(addr, parse_address(value, xor_key));
+            ret.relayed_address = addr;
+        } break;
+        case attr::xor_peer_address: {
+            unwrap(addr, parse_address(value, xor_key));
+            ret.peer_address = addr;
+        } break;
+        case attr::data:
+            ret.data = BytesVec(value.begin(), value.end());
+            break;
+        case attr::channel_number:
+            ensure(len == 4, "invalid channel-number length");
+            ret.channel_number = read16(value.data());
+            break;
+        case attr::requested_transport:
+            ensure(len == 4, "invalid requested-transport length");
+            ret.requested_transport = uint8_t(value[0]);
             break;
         case attr::message_integrity:
             ensure(len == integrity_size, "invalid message-integrity length");
@@ -239,13 +304,19 @@ auto parse(const BytesSpan data) -> std::optional<Message> {
     return ret;
 }
 
+auto long_term_key(const std::string_view username, const std::string_view realm, const std::string_view password) -> std::optional<std::string> {
+    const auto input = std::format("{}:{}:{}", username, realm, password);
+    unwrap(md5, crypto::sha::calc_md5({std::bit_cast<const std::byte*>(input.data()), input.size()}));
+    return std::string(std::bit_cast<const char*>(md5.data()), md5.size());
+}
+
 auto check_integrity(const BytesSpan data, const Message& message, const std::string_view key) -> bool {
     unwrap(offset, message.integrity_offset, "no message-integrity");
     // hmac input is the message up to message-integrity, with length covering message-integrity
     auto input = BytesVec(data.begin(), data.begin() + offset);
     write16(input.data() + 2, offset - header_size + 4 + integrity_size);
     unwrap(hmac, crypto::hmac::compute_hmac_sha1({std::bit_cast<const std::byte*>(key.data()), key.size()}, input));
-    // constant-time compare is not needed for short-term credentials in practice, but cheap
+    // constant-time compare is cheap
     auto diff = 0;
     for(auto i = 0uz; i < integrity_size; i += 1) {
         diff |= int(hmac[i] ^ data[offset + 4 + i]);
@@ -261,7 +332,13 @@ auto serialize(const Message& message, const std::string_view key) -> std::optio
     std::memcpy(w.buf.data() + 8, message.txid.data(), message.txid.size());
 
     if(message.username) {
-        w.append_attr(attr::username, {std::bit_cast<const std::byte*>(message.username->data()), message.username->size()});
+        w.append_str(attr::username, *message.username);
+    }
+    if(message.realm) {
+        w.append_str(attr::realm, *message.realm);
+    }
+    if(message.nonce) {
+        w.append_str(attr::nonce, *message.nonce);
     }
     if(message.error_code) {
         const auto& ec    = *message.error_code;
@@ -279,22 +356,25 @@ auto serialize(const Message& message, const std::string_view key) -> std::optio
         w.append_attr(attr::unknown_attributes, value);
     }
     if(message.mapped_address) {
-        const auto& addr  = *message.mapped_address;
-        const auto  v4    = addr.family() == AF_INET;
-        const auto  len   = v4 ? 4uz : 16uz;
-        auto        value = BytesVec(4 + len);
-        value[1]          = std::byte(v4 ? 0x01 : 0x02);
-        write16(value.data() + 2, addr.port());
-        if(v4) {
-            std::memcpy(value.data() + 4, &std::bit_cast<const sockaddr_in*>(&addr.storage)->sin_addr, 4);
-        } else {
-            std::memcpy(value.data() + 4, &std::bit_cast<const sockaddr_in6*>(&addr.storage)->sin6_addr, 16);
-        }
-        const auto xor_key = w.buf.data() + 4;
-        for(auto i = 0uz; i < 2 + len; i += 1) {
-            value[2 + i] ^= xor_key[i < 2 ? i : i - 2];
-        }
-        w.append_attr(attr::xor_mapped_address, value);
+        w.append_xor_address(attr::xor_mapped_address, *message.mapped_address);
+    }
+    if(message.relayed_address) {
+        w.append_xor_address(attr::xor_relayed_address, *message.relayed_address);
+    }
+    if(message.peer_address) {
+        w.append_xor_address(attr::xor_peer_address, *message.peer_address);
+    }
+    if(message.channel_number) {
+        w.append_u32(attr::channel_number, uint32_t(*message.channel_number) << 16);
+    }
+    if(message.lifetime) {
+        w.append_u32(attr::lifetime, *message.lifetime);
+    }
+    if(message.requested_transport) {
+        w.append_u32(attr::requested_transport, uint32_t(*message.requested_transport) << 24);
+    }
+    if(message.data) {
+        w.append_attr(attr::data, *message.data);
     }
     if(message.priority) {
         w.append_u32(attr::priority, *message.priority);
@@ -316,5 +396,24 @@ auto serialize(const Message& message, const std::string_view key) -> std::optio
     w.set_length(8);
     w.append_u32(attr::fingerprint, crc32(w.buf) ^ fingerprint_xor);
     return std::move(w.buf);
+}
+} // namespace p2p::ice::stun
+
+namespace p2p::ice::stun {
+auto encode_channel_data(const uint16_t channel, const BytesSpan data) -> BytesVec {
+    auto ret = BytesVec(4 + data.size());
+    write16(ret.data(), channel);
+    write16(ret.data() + 2, data.size());
+    std::memcpy(ret.data() + 4, data.data(), data.size());
+    return ret;
+}
+
+auto parse_channel_data(const BytesSpan data) -> std::optional<ChannelData> {
+    ensure(data.size() >= 4, "too short channel data");
+    const auto channel = read16(data.data());
+    const auto len     = read16(data.data() + 2);
+    ensure(channel >= min_channel_number && channel <= max_channel_number, "invalid channel number {:#x}", channel);
+    ensure(4uz + len <= data.size(), "truncated channel data");
+    return ChannelData{channel, data.subspan(4, len)};
 }
 } // namespace p2p::ice::stun

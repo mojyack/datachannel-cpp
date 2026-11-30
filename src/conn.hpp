@@ -28,6 +28,8 @@ struct Connection {
         const char*                        stun_addr; // nullptr to use host candidates only
         uint16_t                           stun_port;
         bool                               controlling;
+        std::vector<ice::TurnServer>       turn_servers;
+        bool                               relay_only = false; // for debugging
     };
     auto connect(Params params) -> coop::Async<bool>;
 };

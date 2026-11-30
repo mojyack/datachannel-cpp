@@ -40,9 +40,11 @@ auto Connection::connect(Params params) -> coop::Async<bool> {
     auto cleaner    = Cleaner{[this] { connect_context = nullptr; }};
 
     agent.reset(new ice::Agent({
-        .stun_host   = params.stun_addr,
-        .stun_port   = params.stun_port,
-        .controlling = params.controlling,
+        .stun_host    = params.stun_addr,
+        .stun_port    = params.stun_port,
+        .controlling  = params.controlling,
+        .turn_servers = std::move(params.turn_servers),
+        .relay_only   = params.relay_only,
     }));
     agent->on_candidate = [this](std::string desc) {
         if(const auto context = connect_context) {

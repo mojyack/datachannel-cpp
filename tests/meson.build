@@ -39,3 +39,13 @@ if juice_dep.found()
   )
   test('interop', interop_test, timeout : 120)
 endif
+
+# optional relay test against a local coturn
+turnserver = find_program('turnserver', required : false)
+if turnserver.found()
+  turn_test = executable('turn-test',
+    files('turn-test.cpp', 'p2p/ice/agent.cpp') + datachannel_ice_files,
+    dependencies : datachannel_deps,
+  )
+  test('turn', turn_test, args : [turnserver], timeout : 120)
+endif
