@@ -1,0 +1,2 @@
+- [C++ Coding Rules](cxx.md) - read this before modifying user-owned c++ sources
+- [Git rules](git.md) - read this before committing anything
