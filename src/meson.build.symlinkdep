@@ -1,7 +1,13 @@
 datachannel_files = files(
   'conn.cpp',
+  'crypto/hmac.cpp',
+  'ice/addr.cpp',
+  'ice/agent.cpp',
+  'ice/sdp.cpp',
+  'ice/stun.cpp',
+  'ice/udp.cpp',
   'net/packet-parser.cpp',
   'net/callbacks.cpp',
 )
 
-datachannel_deps = [dependency('coop'), dependency('libjuice')]
+datachannel_deps = [dependency('coop'), dependency('openssl')]

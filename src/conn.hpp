@@ -1,45 +1,31 @@
 #pragma once
-#include <coop/thread-event.hpp>
-#include <juice/juice.h>
-
+#include "ice/agent.hpp"
 #include "net/packet-parser.hpp"
 #include "protocol.hpp"
 
 namespace p2p {
-struct JuiceAgentDeleter {
-    static auto operator()(juice_agent_t* ptr) -> void {
-        juice_destroy(ptr);
-    }
-};
-using AutoJuiceAgent = std::unique_ptr<juice_agent_t, JuiceAgentDeleter>;
-
-enum class SendResult {
-    Success,
-    WouldBlock,
-    MessageTooLarge,
-    UnknownError,
-};
-
-struct RemoteEvents;
+struct ConnectContext;
 
 struct Connection {
     // private
-    net::PacketParser parser;
-    AutoJuiceAgent    agent;
-    RemoteEvents*     remote_events = nullptr;
+    net::PacketParser           parser;
+    std::unique_ptr<ice::Agent> agent;
+    ConnectContext*             connect_context = nullptr; // valid while connect() is running
 
     // callbacks
-    // be careful that these callbacks are called from another thread
+    // called on the runner thread, do not destroy the connection inside them
     std::function<void(BytesSpan)> on_received     = [](BytesSpan) {};
     std::function<void()>          on_disconnected = [] {};
 
     auto push_signaling_data(PrependableBuffer buffer) -> coop::Async<bool>;
     auto send_data(BytesSpan data) -> SendResult;
+    // stops the ice agent
+    // the peer detects it by consent expiry
+    auto close() -> void;
 
     struct Params {
-        std::span<juice_turn_server_t>     turns = {};
         std::function<coop::Async<bool>()> start_backend;
-        const char*                        stun_addr;
+        const char*                        stun_addr; // nullptr to use host candidates only
         uint16_t                           stun_port;
         bool                               controlling;
     };

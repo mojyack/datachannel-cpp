@@ -1,7 +1,17 @@
 subdir('net')
+subdir('crypto')
+
+datachannel_ice_files = files(
+  'crypto/hmac.cpp',
+  'ice/addr.cpp',
+  'ice/sdp.cpp',
+  'ice/stun.cpp',
+  'ice/udp.cpp',
+)
 
 datachannel_files = files(
   'conn.cpp',
-) + netprotocol_files
+  'ice/agent.cpp',
+) + datachannel_ice_files + netprotocol_files
 
-datachannel_deps = netprotocol_deps + [dependency('libjuice')]
+datachannel_deps = netprotocol_deps + crypto_utils_deps

@@ -1,3 +1,4 @@
+crypto-utils https://github.com/mojyack/crypto-utils.git 6ca33625fdb2c42c308d3105d65ea02bcdae9860
 cutil https://github.com/mojyack/cutil.git 9bab1bbd6cd836bc5d3062ed7b48131ea63e35fe
 cutil-macros https://github.com/mojyack/cutil-macros.git e3d95d06be45548f4bd5a195a6c9a54a7b24f072
 netprotocol https://github.com/mojyack/netprotocol c31aad1e203562430a18a20470a9c6d952eb9692

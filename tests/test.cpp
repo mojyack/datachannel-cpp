@@ -1,3 +1,4 @@
+#include <coop/single-event.hpp>
 #include <coop/task-handle.hpp>
 #include <coop/timer.hpp>
 
@@ -16,7 +17,8 @@ struct Peer {
 
 auto pass = false;
 
-auto test() -> coop::Async<void> {
+// stun_addr == nullptr: host candidates only, works offline
+auto test(const char* const stun_addr) -> coop::Async<void> {
     auto p1 = Peer();
     auto p2 = Peer();
 
@@ -41,7 +43,7 @@ auto test() -> coop::Async<void> {
                 p1_started.notify();
                 return p1.backend.connect();
             },
-            .stun_addr   = "stun.l.google.com",
+            .stun_addr   = stun_addr,
             .stun_port   = 19302,
             .controlling = false,
         }),
@@ -49,13 +51,13 @@ auto test() -> coop::Async<void> {
     co_await p1_started;
     coop_ensure(co_await p2.conn.connect({
         .start_backend = [&p1, &p2] -> coop::Async<bool> { return p2.backend.connect(p1.backend); },
-        .stun_addr     = "stun.l.google.com",
+        .stun_addr     = stun_addr,
         .stun_port     = 19302,
         .controlling   = true,
     }));
     co_await p1_task.join();
 
-    auto event          = coop::ThreadEvent();
+    auto event          = coop::SingleEvent();
     p1.conn.on_received = [&event](BytesSpan data) -> void {
         PRINT("p1 received data: {}", span_as_str(data));
         event.notify();
@@ -65,25 +67,26 @@ auto test() -> coop::Async<void> {
         event.notify();
     };
     coop_ensure(p1.conn.send_data(str_as_span("hello p2")) == p2p::SendResult::Success);
-    coop_ensure(co_await event == 1);
+    co_await event;
     coop_ensure(p2.conn.send_data(str_as_span("hello p1")) == p2p::SendResult::Success);
-    coop_ensure(co_await event == 1);
+    co_await event;
     p1.conn.on_disconnected = [&event]() -> void {
         PRINT("p1 disconnected");
         event.notify();
     };
     // simulate disconnection
     coop_ensure(co_await p2.backend.finish());
-    p2.conn.agent.reset();
+    p2.conn.close();
     PRINT("==== note: this step takes a while ====");
-    coop_ensure(co_await event == 1);
+    co_await event;
 
     pass = true;
 }
 } // namespace
 
-auto main() -> int {
-    runner.push_task(test());
+auto main(const int argc, const char* const* const argv) -> int {
+    const auto host_only = argc >= 2 && std::string_view(argv[1]) == "--host-only";
+    runner.push_task(test(host_only ? nullptr : "stun.l.google.com"));
     runner.run();
     if(pass) {
         std::println("pass");
