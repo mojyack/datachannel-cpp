@@ -29,6 +29,14 @@ auto to_native(const Address& addr, const bool ipv6) -> Address {
     std::memcpy(in6.sin6_addr.s6_addr + 12, &in.sin_addr, 4);
     return ret;
 }
+
+auto bind_to_device(const int fd, const char* const device) -> bool {
+    if(device == nullptr) {
+        return true;
+    }
+    ensure(setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, device, strlen(device)) == 0, "failed to bind to device {}: {}", device, strerror(errno));
+    return true;
+}
 } // namespace
 
 auto UDPSocket::port() const -> std::optional<uint16_t> {
@@ -88,11 +96,12 @@ loop:
     co_return std::pair{size_t(ret), *addr};
 }
 
-auto UDPSocket::create() -> std::optional<UDPSocket> {
+auto UDPSocket::create(const char* const device) -> std::optional<UDPSocket> {
     auto ret = UDPSocket{.fd = socket(AF_INET6, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0), .ipv6 = true};
     if(ret.fd.as_handle() >= 0) {
         const auto off = 0;
         ensure(setsockopt(ret.fd.as_handle(), IPPROTO_IPV6, IPV6_V6ONLY, &off, sizeof(off)) == 0, "failed to enable dual-stack: {}", strerror(errno));
+        ensure(bind_to_device(ret.fd.as_handle(), device));
         auto addr        = sockaddr_in6();
         addr.sin6_family = AF_INET6;
         addr.sin6_addr   = in6addr_any;
@@ -101,6 +110,7 @@ auto UDPSocket::create() -> std::optional<UDPSocket> {
         LOG_INFO(logger, "ipv6 socket unavailable, falling back to ipv4: {}", strerror(errno));
         ret = UDPSocket{.fd = socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0), .ipv6 = false};
         ensure(ret.fd.as_handle() >= 0, "socket failed: {}", strerror(errno));
+        ensure(bind_to_device(ret.fd.as_handle(), device));
         auto addr       = sockaddr_in();
         addr.sin_family = AF_INET;
         ensure(bind(ret.fd.as_handle(), std::bit_cast<sockaddr*>(&addr), sizeof(addr)) == 0, "bind failed: {}", strerror(errno));

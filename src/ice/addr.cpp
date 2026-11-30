@@ -121,7 +121,7 @@ auto Address::from_sockaddr(const sockaddr* const addr, const socklen_t len) -> 
     }
 }
 
-auto enumerate_host_addresses(const bool ipv6) -> std::vector<Address> {
+auto enumerate_host_addresses(const bool ipv6, const char* const device) -> std::vector<Address> {
     auto ifas = (ifaddrs*)(nullptr);
     if(getifaddrs(&ifas) != 0) {
         LOG_ERROR(logger, "getifaddrs failed: {}", strerror(errno));
@@ -130,7 +130,7 @@ auto enumerate_host_addresses(const bool ipv6) -> std::vector<Address> {
     auto ret      = std::vector<Address>();
     auto loopback = std::vector<Address>();
     for(auto ifa = ifas; ifa != nullptr; ifa = ifa->ifa_next) {
-        if(!(ifa->ifa_flags & IFF_UP) || ifa->ifa_addr == nullptr) {
+        if(!(ifa->ifa_flags & IFF_UP) || ifa->ifa_addr == nullptr || (device != nullptr && std::strcmp(ifa->ifa_name, device) != 0)) {
             continue;
         }
         const auto family = ifa->ifa_addr->sa_family;

@@ -26,6 +26,7 @@ struct UDPSocket {
     // returns received size and source address
     auto recv_from(BytesMutSpan buffer) const -> coop::Async<std::optional<std::pair<size_t, Address>>>;
 
-    static auto create() -> std::optional<UDPSocket>;
+    // device: interface name to bind to (SO_BINDTODEVICE), nullptr for any
+    static auto create(const char* device = nullptr) -> std::optional<UDPSocket>;
 };
 } // namespace p2p::ice

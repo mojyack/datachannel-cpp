@@ -29,5 +29,6 @@ struct Address {
 
 // host addresses of up interfaces, excluding loopback and link-local
 // if nothing is found, loopback addresses are returned instead
-auto enumerate_host_addresses(bool ipv6) -> std::vector<Address>;
+// device: only addresses of this interface, nullptr for all
+auto enumerate_host_addresses(bool ipv6, const char* device = nullptr) -> std::vector<Address>;
 } // namespace p2p::ice

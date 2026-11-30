@@ -29,7 +29,8 @@ struct Connection {
         uint16_t                           stun_port;
         bool                               controlling;
         std::vector<ice::TurnServer>       turn_servers;
-        bool                               relay_only = false; // for debugging
+        bool                               relay_only  = false;   // for debugging
+        const char*                        bind_device = nullptr; // interface name to bind to, nullptr for any
     };
     auto connect(Params params) -> coop::Async<bool>;
 };

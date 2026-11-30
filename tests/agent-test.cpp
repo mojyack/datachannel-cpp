@@ -1,4 +1,4 @@
-// connects two agents directly, including role conflict cases
+// connects two agents directly, including role conflict cases and interface binding
 #include <coop/promise.hpp>
 #include <coop/runner.hpp>
 #include <coop/timer.hpp>
@@ -11,10 +11,10 @@ namespace {
 using namespace std::chrono_literals;
 namespace ice = p2p::ice;
 
-auto run(const bool controlling1, const bool controlling2) -> coop::Async<bool> {
-    PRINT("==== controlling: {} {} ====", controlling1, controlling2);
-    auto a1       = ice::Agent({.controlling = controlling1});
-    auto a2       = ice::Agent({.controlling = controlling2});
+auto run(const bool controlling1, const bool controlling2, const char* const device = nullptr) -> coop::Async<bool> {
+    PRINT("==== controlling: {} {} device: {} ====", controlling1, controlling2, device != nullptr ? device : "any");
+    auto a1       = ice::Agent({.controlling = controlling1, .bind_device = device});
+    auto a2       = ice::Agent({.controlling = controlling2, .bind_device = device});
     auto received = std::vector<std::string>();
 
     a1.on_candidate = [&a2](std::string desc) { a2.add_remote_candidate(desc); };
@@ -45,6 +45,18 @@ auto test() -> coop::Async<void> {
     coop_ensure(co_await run(true, false));
     coop_ensure(co_await run(true, true));
     coop_ensure(co_await run(false, false));
+
+    PRINT("==== host addresses of lo ====");
+    const auto lo_addrs = ice::enumerate_host_addresses(true, "lo");
+    coop_ensure(!lo_addrs.empty());
+    for(const auto& addr : lo_addrs) {
+        coop_ensure(addr.is_loopback(), "non-loopback address {}", addr.to_string());
+    }
+    coop_ensure(co_await run(true, false, "lo"));
+
+    PRINT("==== invalid device ====");
+    auto bad = ice::Agent({.controlling = true, .bind_device = "nonexistent0"});
+    coop_ensure(!co_await bad.gather(), "gather succeeded with invalid device");
     pass = true;
 }
 } // namespace

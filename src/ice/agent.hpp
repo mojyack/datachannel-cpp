@@ -105,6 +105,8 @@ struct Agent {
         std::vector<TurnServer> turn_servers;
         // use relayed candidates only (no host/server-reflexive candidates), for testing and debugging
         bool relay_only = false;
+        // interface name to bind all traffic to (SO_BINDTODEVICE), nullptr for any
+        const char* bind_device = nullptr;
     };
 
     // callbacks, invoked on the runner thread

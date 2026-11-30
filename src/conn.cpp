@@ -45,6 +45,7 @@ auto Connection::connect(Params params) -> coop::Async<bool> {
         .controlling  = params.controlling,
         .turn_servers = std::move(params.turn_servers),
         .relay_only   = params.relay_only,
+        .bind_device  = params.bind_device,
     }));
     agent->on_candidate = [this](std::string desc) {
         if(const auto context = connect_context) {

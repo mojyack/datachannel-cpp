@@ -1049,12 +1049,12 @@ auto Agent::add_remote_candidate(const std::string_view str) -> bool {
 
 auto Agent::gather() -> coop::Async<bool> {
     coop_ensure(!socket, "already gathering");
-    coop_unwrap_mut(sock, UDPSocket::create());
+    coop_unwrap_mut(sock, UDPSocket::create(params.bind_device));
     socket.emplace(std::move(sock));
     coop_unwrap(port, socket->port());
 
     // RFC 8445 5.1.1.1 host candidates
-    for(auto addr : params.relay_only ? std::vector<Address>() : enumerate_host_addresses(socket->ipv6)) {
+    for(auto addr : params.relay_only ? std::vector<Address>() : enumerate_host_addresses(socket->ipv6, params.bind_device)) {
         addr.set_port(port);
         const auto index     = int(local.candidates.size());
         const auto candidate = Candidate{
